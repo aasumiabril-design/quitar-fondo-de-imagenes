@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Quitar fondo</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation"></script>
+    <style>
+        :root { --bg: #0f0f0f; --panel: #1a1a1a; --accent: #3d5afe; --text: #efefef; }
+        
+        body { 
+            font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); 
+            margin: 0; display: flex; height: 100vh; overflow: hidden;
+            flex-direction: row; /* Default PC */
+        }
+
+        /* Responsive Sidebar */
+        .sidebar { 
+            width: 300px; background: var(--panel); border-right: 1px solid #333; 
+            display: flex; flex-direction: column; padding: 20px; z-index: 20; 
+            overflow-y: auto;
+        }
+
+        .section { margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px solid #333; }
+        label { display: block; margin-bottom: 8px; font-size: 11px; text-transform: uppercase; color: #888; }
+        
+        .btn { background: #333; border: none; color: white; padding: 12px; border-radius: 6px; cursor: pointer; width: 100%; margin-bottom: 8px; font-size: 14px; text-align: left; }
+        .btn.active { background: var(--accent); }
+        .btn-upload { background: var(--accent); text-align: center; font-weight: bold; }
+
+        /* Workspace */
+        .workspace { flex: 1; overflow: auto; position: relative; background: #000; display: block; }
+        .canvas-container { position: relative; margin: 20px auto; display: inline-block; }
+        canvas { 
+            display: block; transform-origin: top left;
+            background-image: conic-gradient(#222 90deg, #333 90deg 180deg, #222 180deg 270deg, #333 270deg); 
+            background-size: 20px 20px; 
+            touch-action: none; /* Previene scroll nativo al dibujar */
+        }
+
+        #brush-cursor { 
+            position: fixed; pointer-events: none; border: 1px solid white; border-radius: 50%; 
+            mix-blend-mode: difference; display: none; z-index: 10000; 
+        }
+
+        #loading { position: fixed; top: 10px; right: 10px; background: var(--accent); padding: 5px 15px; border-radius: 20px; display: none; z-index: 30; }
+
+        /* Mobile Adjustments */
+        @media (max-width: 768px) {
+            body { flex-direction: column; }
+            .sidebar { width: 100%; height: auto; border-right: none; border-top: 1px solid #333; order: 2; padding: 10px; }
+            .workspace { order: 1; height: 60vh; }
+            .section { margin-bottom: 10px; border: none; padding-bottom: 5px; }
+            h2 { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="brush-cursor"></div>
+
+<div class="sidebar">
+    <h2 style="margin-top:0; font-size: 18px;">Editor de Fotos</h2>
+    <div class="section">
+        <button class="btn btn-upload" onclick="document.getElementById('fileInput').click()">📁 Cargar imagen</button>
+        <input type="file" id="fileInput" hidden accept="image/*">
+    </div>
+
+    <div class="section">
+        <div style="display: flex; gap: 5px;">
+            <button class="btn" id="aiPerson" style="padding: 10px; font-size: 12px;">👤 Usar IA en fondo</button>
+            <button class="btn" onclick="resetMask(0)" style="padding: 10px; font-size: 12px;">🧹 Restablecer todo</button>
+        </div>
+        <input type="range" id="zoomLevel" min="10" max="300" value="100" style="width:100%">
+        <label style="text-align: center;">Zoom imagen: <span id="zoomTxt">100</span>%</label>
+    </div>
+<label style="text-align: center;">Editar manualmente<span id="sizeTxt"></label>
+    <div class="section">
+        <div style="display: flex; gap: 5px;">
+            <button class="btn active" id="modeRestore" style="padding: 10px; font-size: 12px;">🖌️ Recuperar</button>
+            <button class="btn" id="modeErase" style="padding: 10px; font-size: 12px;">🧽 Borrar</button>
+        </div>
+        <input type="range" id="brushSize" min="5" max="200" value="30" style="width:100%">
+        <label style="text-align: center;">Grosor pincel: <span id="sizeTxt">30</span>px</label>
+    </div>
+
+    <button class="btn" onclick="download()" style="background:#2e7d32; text-align: center;">💾 Guardar PNG</button>
+</div>
+
+<div class="workspace" id="scrollContainer">
+    <div id="loading">IA Trabajando...</div>
+    <div class="canvas-container" id="container">
+        <canvas id="mainCanvas"></canvas>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d');
+    const cursor = document.getElementById('brush-cursor');
+    const maskCanvas = document.createElement('canvas');
+    const maskCtx = maskCanvas.getContext('2d');
+    
+    let originalImg = new Image();
+    let isDrawing = false;
+    let mode = 'restore';
+    let zoom = 1;
+
+    const selfieSegmentation = new SelfieSegmentation({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`,
+    });
+    selfieSegmentation.setOptions({ modelSelection: 1 });
+    selfieSegmentation.onResults(results => {
+        maskCtx.clearRect(0,0,maskCanvas.width, maskCanvas.height);
+        maskCtx.drawImage(results.segmentationMask, 0, 0, maskCanvas.width, maskCanvas.height);
+        render();
+        document.getElementById('loading').style.display = 'none';
+    });
+
+    document.getElementById('fileInput').onchange = (e) => {
+        const file = e.target.files[0];
+        if(!file) return;
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            originalImg.src = event.target.result;
+            originalImg.onload = () => {
+                canvas.width = maskCanvas.width = originalImg.width;
+                canvas.height = maskCanvas.height = originalImg.height;
+                resetMask(255);
+                applyZoom();
+            };
+        };
+        reader.readAsDataURL(file);
+    };
+
+    function resetMask(v) {
+        maskCtx.globalCompositeOperation = 'source-over';
+        maskCtx.fillStyle = `rgb(${v},${v},${v})`;
+        maskCtx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+        render();
+    }
+
+    // Manejo de eventos (Mouse + Touch)
+    const handleAction = (e) => {
+        if(!isDrawing) return;
+        const ev = e.touches ? e.touches[0] : e;
+        const rect = canvas.getBoundingClientRect();
+        const x = (ev.clientX - rect.left) / zoom;
+        const y = (ev.clientY - rect.top) / zoom;
+        const size = document.getElementById('brushSize').value;
+
+        maskCtx.save();
+        maskCtx.beginPath();
+        maskCtx.arc(x, y, size / 2, 0, Math.PI * 2);
+        if (mode === 'restore') {
+            maskCtx.globalCompositeOperation = 'source-over';
+            maskCtx.fillStyle = 'white';
+        } else {
+            maskCtx.globalCompositeOperation = 'destination-out';
+        }
+        maskCtx.fill();
+        maskCtx.restore();
+        render();
+
+        // Actualizar cursor visual
+        if(!e.touches) {
+            cursor.style.display = 'block';
+            cursor.style.width = (size * zoom) + 'px';
+            cursor.style.height = (size * zoom) + 'px';
+            cursor.style.left = (ev.clientX - (size * zoom)/2) + 'px';
+            cursor.style.top = (ev.clientY - (size * zoom)/2) + 'px';
+        }
+    };
+
+    canvas.addEventListener('mousedown', () => isDrawing = true);
+    canvas.addEventListener('touchstart', (e) => { isDrawing = true; handleAction(e); });
+    window.addEventListener('mouseup', () => isDrawing = false);
+    window.addEventListener('touchend', () => isDrawing = false);
+    window.addEventListener('mousemove', handleAction);
+    window.addEventListener('touchmove', (e) => { if(isDrawing) handleAction(e); }, {passive: false});
+
+    function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.drawImage(maskCanvas, 0, 0);
+        ctx.globalCompositeOperation = 'source-in';
+        ctx.drawImage(originalImg, 0, 0);
+        ctx.restore();
+    }
+
+    document.getElementById('zoomLevel').oninput = (e) => {
+        zoom = e.target.value / 100;
+        document.getElementById('zoomTxt').innerText = e.target.value;
+        applyZoom();
+    };
+
+    function applyZoom() {
+        canvas.style.transform = `scale(${zoom})`;
+        document.getElementById('container').style.width = (canvas.width * zoom) + 'px';
+        document.getElementById('container').style.height = (canvas.height * zoom) + 'px';
+    }
+
+    document.getElementById('aiPerson').onclick = () => {
+        document.getElementById('loading').style.display = 'block';
+        selfieSegmentation.send({ image: originalImg });
+    };
+    document.getElementById('modeRestore').onclick = () => { mode = 'restore'; updateUI('modeRestore'); };
+    document.getElementById('modeErase').onclick = () => { mode = 'erase'; updateUI('modeErase'); };
+    document.getElementById('brushSize').oninput = (e) => document.getElementById('sizeTxt').innerText = e.target.value;
+
+    function updateUI(id) {
+        document.getElementById('modeRestore').classList.remove('active');
+        document.getElementById('modeErase').classList.remove('active');
+        document.getElementById(id).classList.add('active');
+    }
+
+    function download() {
+        const link = document.createElement('a');
+        link.download = 'imagen_editada.png';
+        link.href = canvas.toDataURL();
+        link.click();
+    }
+</script>
+</body>
+</html>
