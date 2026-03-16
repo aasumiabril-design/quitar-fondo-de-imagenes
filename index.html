@@ -3,55 +3,68 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Quitar fondo</title>
+    <title>Quita fondos de imagen</title>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation"></script>
     <style>
-        :root { --bg: #0f0f0f; --panel: #1a1a1a; --accent: #3d5afe; --text: #efefef; }
+        :root { --bg: #0f0f0f; --panel: #1a1a1a; --accent: #3d5afe; --text: #efefef; --success: #2e7d32; }
         
         body { 
-            font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); 
+            font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); 
             margin: 0; display: flex; height: 100vh; overflow: hidden;
-            flex-direction: row; /* Default PC */
+            flex-direction: row; 
         }
 
-        /* Responsive Sidebar */
+        /* Sidebar Responsiva */
         .sidebar { 
-            width: 300px; background: var(--panel); border-right: 1px solid #333; 
+            width: 320px; background: var(--panel); border-right: 1px solid #333; 
             display: flex; flex-direction: column; padding: 20px; z-index: 20; 
-            overflow-y: auto;
+            overflow-y: auto; flex-shrink: 0;
         }
 
-        .section { margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px solid #333; }
-        label { display: block; margin-bottom: 8px; font-size: 11px; text-transform: uppercase; color: #888; }
+        .section { margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid #222; }
+        .section-title { display: block; margin-bottom: 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--accent); }
         
-        .btn { background: #333; border: none; color: white; padding: 12px; border-radius: 6px; cursor: pointer; width: 100%; margin-bottom: 8px; font-size: 14px; text-align: left; }
-        .btn.active { background: var(--accent); }
-        .btn-upload { background: var(--accent); text-align: center; font-weight: bold; }
+        .btn { background: #2a2a2a; border: 1px solid #444; color: white; padding: 12px; border-radius: 8px; cursor: pointer; width: 100%; margin-bottom: 8px; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .btn.active { background: var(--accent); border-color: var(--accent); }
+        .btn-upload { background: var(--accent); border: none; font-weight: bold; }
 
-        /* Workspace */
-        .workspace { flex: 1; overflow: auto; position: relative; background: #000; display: block; }
-        .canvas-container { position: relative; margin: 20px auto; display: inline-block; }
+        /* Área de Trabajo Centrada */
+        .workspace { 
+            flex: 1; overflow: auto; background: #000; 
+            display: grid; place-items: center; /* ESTO CENTRA TODO */
+            position: relative; 
+        }
+        
+        .canvas-container { 
+            position: relative; 
+            display: flex; align-items: center; justify-content: center;
+        }
+
         canvas { 
-            display: block; transform-origin: top left;
+            display: block; transform-origin: center; /* Cambio a center para mejor zoom */
             background-image: conic-gradient(#222 90deg, #333 90deg 180deg, #222 180deg 270deg, #333 270deg); 
             background-size: 20px 20px; 
-            touch-action: none; /* Previene scroll nativo al dibujar */
+            touch-action: none; cursor: none;
+        }
+
+        .empty-state {
+            position: absolute; text-align: center; color: #555; pointer-events: none;
         }
 
         #brush-cursor { 
-            position: fixed; pointer-events: none; border: 1px solid white; border-radius: 50%; 
+            position: fixed; pointer-events: none; border: 2px solid white; border-radius: 50%; 
             mix-blend-mode: difference; display: none; z-index: 10000; 
         }
 
-        #loading { position: fixed; top: 10px; right: 10px; background: var(--accent); padding: 5px 15px; border-radius: 20px; display: none; z-index: 30; }
+        #loading { position: fixed; top: 20px; right: 20px; background: var(--accent); padding: 10px 20px; border-radius: 30px; display: none; z-index: 30; }
 
-        /* Mobile Adjustments */
+        /* Ajustes para Móviles */
         @media (max-width: 768px) {
             body { flex-direction: column; }
-            .sidebar { width: 100%; height: auto; border-right: none; border-top: 1px solid #333; order: 2; padding: 10px; }
+            .sidebar { width: 100%; height: auto; border-right: none; border-top: 1px solid #333; order: 2; padding: 15px; }
             .workspace { order: 1; height: 60vh; }
             .section { margin-bottom: 10px; border: none; padding-bottom: 5px; }
-            h2 { display: none; }
+            .header-app { display: none; }
         }
     </style>
 </head>
@@ -60,35 +73,46 @@
 <div id="brush-cursor"></div>
 
 <div class="sidebar">
-    <h2 style="margin-top:0; font-size: 18px;">Editor de Fotos</h2>
+    <div class="header-app" style="margin-bottom:20px">
+        <h2 style="margin:0; font-size: 18px;">✂️ removedor de fondo</h2>
+    </div>
+
     <div class="section">
-        <button class="btn btn-upload" onclick="document.getElementById('fileInput').click()">📁 Cargar imagen</button>
+        <button class="btn btn-upload" onclick="document.getElementById('fileInput').click()">📁 Cargar Foto</button>
         <input type="file" id="fileInput" hidden accept="image/*">
     </div>
 
     <div class="section">
-        <div style="display: flex; gap: 5px;">
-            <button class="btn" id="aiPerson" style="padding: 10px; font-size: 12px;">👤 Usar IA en fondo</button>
-            <button class="btn" onclick="resetMask(0)" style="padding: 10px; font-size: 12px;">🧹 Restablecer todo</button>
+        <span class="section-title">IA y Visualización</span>
+        <div style="display: flex; gap: 8px;">
+            <button class="btn" id="aiPerson">🤖 Quitar Fondo</button>
+            <button class="btn" onclick="resetMask(0)">🧹 Reset</button>
         </div>
-        <input type="range" id="zoomLevel" min="10" max="300" value="100" style="width:100%">
-        <label style="text-align: center;">Zoom imagen: <span id="zoomTxt">100</span>%</label>
-    </div>
-<label style="text-align: center;">Editar manualmente<span id="sizeTxt"></label>
-    <div class="section">
-        <div style="display: flex; gap: 5px;">
-            <button class="btn active" id="modeRestore" style="padding: 10px; font-size: 12px;">🖌️ Recuperar</button>
-            <button class="btn" id="modeErase" style="padding: 10px; font-size: 12px;">🧽 Borrar</button>
-        </div>
-        <input type="range" id="brushSize" min="5" max="200" value="30" style="width:100%">
-        <label style="text-align: center;">Grosor pincel: <span id="sizeTxt">30</span>px</label>
+        <input type="range" id="zoomLevel" min="10" max="300" value="100" style="width:100%; margin-top:10px;">
+        <div style="display:flex; justify-content:space-between; font-size:12px; color:#888;"><span>Zoom</span><span id="zoomTxt">100</span>%</div>
     </div>
 
-    <button class="btn" onclick="download()" style="background:#2e7d32; text-align: center;">💾 Guardar PNG</button>
+    <div class="section">
+        <span class="section-title">Herramientas Manuales</span>
+        <div style="display: flex; gap: 8px;">
+            <button class="btn active" id="modeRestore">🖌️ Pincel</button>
+            <button class="btn" id="modeErase">🧽 Borrador</button>
+        </div>
+        <input type="range" id="brushSize" min="5" max="200" value="30" style="width:100%; margin-top:10px;">
+        <div style="display:flex; justify-content:space-between; font-size:12px; color:#888;"><span>Grosor</span><span id="sizeTxt">30</span>px</div>
+    </div>
+
+    <button class="btn" onclick="download()" style="background:var(--success); font-weight:bold; margin-top:auto;">💾 Descargar PNG</button>
 </div>
 
-<div class="workspace" id="scrollContainer">
-    <div id="loading">IA Trabajando...</div>
+<div class="workspace">
+    <div id="loading">✨ IA Trabajando...</div>
+    
+    <div class="empty-state" id="emptyMsg">
+        <div style="font-size: 40px;">🖼️</div>
+        <p>Sube una imagen para comenzar</p>
+    </div>
+
     <div class="canvas-container" id="container">
         <canvas id="mainCanvas"></canvas>
     </div>
@@ -100,6 +124,7 @@
     const cursor = document.getElementById('brush-cursor');
     const maskCanvas = document.createElement('canvas');
     const maskCtx = maskCanvas.getContext('2d');
+    const emptyMsg = document.getElementById('emptyMsg');
     
     let originalImg = new Image();
     let isDrawing = false;
@@ -124,6 +149,7 @@
         reader.onload = (event) => {
             originalImg.src = event.target.result;
             originalImg.onload = () => {
+                emptyMsg.style.display = 'none';
                 canvas.width = maskCanvas.width = originalImg.width;
                 canvas.height = maskCanvas.height = originalImg.height;
                 resetMask(255);
@@ -140,29 +166,31 @@
         render();
     }
 
-    // Manejo de eventos (Mouse + Touch)
     const handleAction = (e) => {
-        if(!isDrawing) return;
+        if(!originalImg.src) return;
         const ev = e.touches ? e.touches[0] : e;
         const rect = canvas.getBoundingClientRect();
+        
+        // Cálculo de coordenadas considerando el zoom y el centrado
         const x = (ev.clientX - rect.left) / zoom;
         const y = (ev.clientY - rect.top) / zoom;
         const size = document.getElementById('brushSize').value;
 
-        maskCtx.save();
-        maskCtx.beginPath();
-        maskCtx.arc(x, y, size / 2, 0, Math.PI * 2);
-        if (mode === 'restore') {
-            maskCtx.globalCompositeOperation = 'source-over';
-            maskCtx.fillStyle = 'white';
-        } else {
-            maskCtx.globalCompositeOperation = 'destination-out';
+        if(isDrawing) {
+            maskCtx.save();
+            maskCtx.beginPath();
+            maskCtx.arc(x, y, size / 2, 0, Math.PI * 2);
+            if (mode === 'restore') {
+                maskCtx.globalCompositeOperation = 'source-over';
+                maskCtx.fillStyle = 'white';
+            } else {
+                maskCtx.globalCompositeOperation = 'destination-out';
+            }
+            maskCtx.fill();
+            maskCtx.restore();
+            render();
         }
-        maskCtx.fill();
-        maskCtx.restore();
-        render();
 
-        // Actualizar cursor visual
         if(!e.touches) {
             cursor.style.display = 'block';
             cursor.style.width = (size * zoom) + 'px';
@@ -177,7 +205,7 @@
     window.addEventListener('mouseup', () => isDrawing = false);
     window.addEventListener('touchend', () => isDrawing = false);
     window.addEventListener('mousemove', handleAction);
-    window.addEventListener('touchmove', (e) => { if(isDrawing) handleAction(e); }, {passive: false});
+    window.addEventListener('touchmove', (e) => { if(isDrawing) handleAction(e); e.preventDefault(); }, {passive: false});
 
     function render() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -196,11 +224,13 @@
 
     function applyZoom() {
         canvas.style.transform = `scale(${zoom})`;
+        // Ajuste dinámico del contenedor para mantener el centrado con scroll
         document.getElementById('container').style.width = (canvas.width * zoom) + 'px';
         document.getElementById('container').style.height = (canvas.height * zoom) + 'px';
     }
 
     document.getElementById('aiPerson').onclick = () => {
+        if(!originalImg.src) return;
         document.getElementById('loading').style.display = 'block';
         selfieSegmentation.send({ image: originalImg });
     };
@@ -215,8 +245,9 @@
     }
 
     function download() {
+        if(!originalImg.src) return;
         const link = document.createElement('a');
-        link.download = 'imagen_editada.png';
+        link.download = 'img_sin_fondo.png';
         link.href = canvas.toDataURL();
         link.click();
     }
